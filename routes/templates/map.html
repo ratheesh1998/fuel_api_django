@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Fuel Route Planner</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    body { margin: 0; font-family: Arial, sans-serif; }
+    #bar { padding: 10px; background: #2c3e50; color: #fff; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    #bar input { padding: 6px 8px; border: none; border-radius: 3px; width: 220px; }
+    #bar button { padding: 6px 14px; border: none; border-radius: 3px; background: #27ae60; color: #fff; cursor: pointer; }
+    #summary { font-size: 14px; }
+    #map { height: calc(100vh - 54px); }
+  </style>
+</head>
+<body>
+  <div id="bar">
+    <input id="start" placeholder="Start (e.g. New York, NY)" value="New York, NY">
+    <input id="finish" placeholder="Finish (e.g. Los Angeles, CA)" value="Los Angeles, CA">
+    <button onclick="plan()">Plan route</button>
+    <span id="summary"></span>
+  </div>
+  <div id="map"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const map = L.map('map').setView([39.5, -98.35], 4);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(map);
+    let layer = L.layerGroup().addTo(map);
+
+    async function plan() {
+      const start = document.getElementById('start').value;
+      const finish = document.getElementById('finish').value;
+      document.getElementById('summary').textContent = 'Planning...';
+      const resp = await fetch(`/api/route/?start=${encodeURIComponent(start)}&finish=${encodeURIComponent(finish)}`);
+      const data = await resp.json();
+      if (!resp.ok) {
+        document.getElementById('summary').textContent = data.error;
+        return;
+      }
+      layer.clearLayers();
+      const points = [
+        [data.start_coords.lat, data.start_coords.lon],
+        ...data.fuel_stops.map(s => [s.lat, s.lon]),
+        [data.finish_coords.lat, data.finish_coords.lon],
+      ];
+      const line = L.polyline(points, {color: '#2980b9', weight: 3, dashArray: '8 8'}).addTo(layer);
+      L.marker(points[0]).addTo(layer).bindPopup(`<b>Start:</b> ${data.start}`);
+      L.marker(points[points.length - 1]).addTo(layer).bindPopup(`<b>Finish:</b> ${data.finish}`);
+      data.fuel_stops.forEach((s, i) => {
+        L.marker([s.lat, s.lon]).addTo(layer).bindPopup(
+          `<b>Stop ${i + 1}: ${s.name}</b><br>${s.city}, ${s.state}<br>` +
+          `$${s.price_per_gallon}/gal &middot; mile ${s.mile_marker}`
+        );
+      });
+      map.fitBounds(line.getBounds(), {padding: [30, 30]});
+      document.getElementById('summary').textContent =
+        `${data.total_distance_miles} mi | ${data.fuel_stops.length} fuel stops | total fuel cost $${data.total_fuel_cost_usd}`;
+    }
+  </script>
+</body>
+</html>
